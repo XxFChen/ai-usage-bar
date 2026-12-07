@@ -110,7 +110,19 @@ struct SettingsView: View {
             }
 
             Section(L10n.t("顶部菜单栏与刷新频率", "Menu Bar & Refresh", lang: lang)) {
-                Toggle(L10n.t("在顶部菜单栏直接显示剩余百分比", "Show Percentages in Menu Bar", lang: lang), isOn: binding(\.showPercentagesInMenuBar))
+                Picker(L10n.t("顶部菜单栏样式", "Menu Bar Style", lang: lang), selection: Binding(
+                    get: { store.preferences.menuBarStyle },
+                    set: { newValue in
+                        var copy = store.preferences
+                        copy.menuBarStyle = newValue
+                        copy.showPercentagesInMenuBar = (newValue != .iconOnly)
+                        store.preferences = copy
+                    }
+                )) {
+                    ForEach(MenuBarDisplayStyle.allCases) { style in
+                        Text(style.title(language: lang)).tag(style)
+                    }
+                }
 
                 Picker(L10n.t("自动刷新间隔", "Refresh Interval", lang: lang), selection: binding(\.refreshIntervalMinutes)) {
                     Text(L10n.t("每 2 分钟", "Every 2 minutes", lang: lang)).tag(2)

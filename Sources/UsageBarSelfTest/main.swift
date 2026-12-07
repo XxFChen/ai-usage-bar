@@ -56,7 +56,8 @@ struct SelfTestRunner {
             try testClaudeWeeklyExhaustedWithExtraUsage()
             try testChatGPTLimitReachedAndStringBalance()
             try testEffectiveRemainingUsesMinimumWhenHealthy()
-            print("ALL 15 SELF-TESTS PASSED")
+            try testMenuBarStylePreferencesBackwardCompat()
+            print("ALL 16 SELF-TESTS PASSED")
         } catch {
             fputs("\(error)\n", stderr)
             exit(1)
@@ -475,5 +476,25 @@ struct SelfTestRunner {
         try assertTrue(!snap.isEffectivelyBlocked, "healthy.notBlocked")
         try assertEqual(snap.overallHealth, .warning, "healthy.warning")
         print("PASS: Healthy windows use minimum effective remaining percent")
+    }
+
+    static func testMenuBarStylePreferencesBackwardCompat() throws {
+        let defaultPrefs = AppPreferences()
+        try assertEqual(defaultPrefs.menuBarStyle, .coloredBars, "menubar.default")
+
+        let legacyHidden = #"{"showPercentagesInMenuBar": false}"#
+        let decodedHidden = try JSONDecoder().decode(AppPreferences.self, from: Data(legacyHidden.utf8))
+        try assertEqual(decodedHidden.menuBarStyle, .iconOnly, "menubar.legacyHidden")
+
+        let legacyShown = #"{"showPercentagesInMenuBar": true}"#
+        let decodedShown = try JSONDecoder().decode(AppPreferences.self, from: Data(legacyShown.utf8))
+        try assertEqual(decodedShown.menuBarStyle, .coloredBars, "menubar.legacyShown")
+
+        var dualPrefs = AppPreferences()
+        dualPrefs.menuBarStyle = .dualCompactBars
+        let encoded = try JSONEncoder().encode(dualPrefs)
+        let roundTripped = try JSONDecoder().decode(AppPreferences.self, from: encoded)
+        try assertEqual(roundTripped.menuBarStyle, .dualCompactBars, "menubar.roundTrip")
+        print("PASS: MenuBarDisplayStyle defaults & legacy migration")
     }
 }

@@ -65,14 +65,7 @@ struct UsageBarApp: App {
                 onQuit: { coordinator.quitApp() }
             )
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "gauge.with.dots.needle.67percent")
-                let title = coordinator.store.menuBarTitle()
-                if !title.isEmpty {
-                    Text(title)
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                }
-            }
+            MenuBarStatusLabel(store: coordinator.store)
         }
         .menuBarExtraStyle(.window)
     }

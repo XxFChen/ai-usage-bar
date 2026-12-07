@@ -122,6 +122,30 @@ struct MenuBarPopoverView: View {
                     .pickerStyle(.segmented)
                     .controlSize(.small)
                 }
+
+                HStack {
+                    Text(L10n.t("顶部栏样式", "Menu Bar", lang: lang))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { store.preferences.menuBarStyle },
+                        set: { newValue in
+                            var copy = store.preferences
+                            copy.menuBarStyle = newValue
+                            copy.showPercentagesInMenuBar = (newValue != .iconOnly)
+                            store.preferences = copy
+                        }
+                    )) {
+                        ForEach(MenuBarDisplayStyle.allCases) { style in
+                            Text(style.title(language: lang)).tag(style)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .frame(width: 140)
+                }
             }
 
             Divider()

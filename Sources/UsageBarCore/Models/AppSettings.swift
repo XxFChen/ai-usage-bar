@@ -93,6 +93,24 @@ public enum DesktopWindowPlacement: String, CaseIterable, Codable, Identifiable,
     }
 }
 
+public enum MenuBarDisplayStyle: String, CaseIterable, Codable, Identifiable, Sendable {
+    case coloredBars
+    case dualCompactBars
+    case coloredDots
+    case iconOnly
+
+    public var id: String { rawValue }
+
+    public func title(language: AppLanguage) -> String {
+        switch self {
+        case .coloredBars: return L10n.t("彩色进度条", "Colored Bars", lang: language)
+        case .dualCompactBars: return L10n.t("极简双条", "Compact Dual", lang: language)
+        case .coloredDots: return L10n.t("彩色圆点", "Colored Dots", lang: language)
+        case .iconOnly: return L10n.t("彩色图标", "Meter Icon", lang: language)
+        }
+    }
+}
+
 public struct AppPreferences: Codable, Equatable, Sendable {
     public var language: AppLanguage
     public var useDemoData: Bool
@@ -103,6 +121,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var widgetOpacity: Double
     public var refreshIntervalMinutes: Int
     public var showPercentagesInMenuBar: Bool
+    public var menuBarStyle: MenuBarDisplayStyle
     public var providers: [AIProviderID: ProviderConfiguration]
 
     public init(
@@ -115,6 +134,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         widgetOpacity: Double = 0.94,
         refreshIntervalMinutes: Int = 5,
         showPercentagesInMenuBar: Bool = true,
+        menuBarStyle: MenuBarDisplayStyle = .coloredBars,
         providers: [AIProviderID: ProviderConfiguration]? = nil
     ) {
         self.language = language
@@ -126,6 +146,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.widgetOpacity = widgetOpacity
         self.refreshIntervalMinutes = refreshIntervalMinutes
         self.showPercentagesInMenuBar = showPercentagesInMenuBar
+        self.menuBarStyle = menuBarStyle
         if let providers {
             self.providers = providers
         } else {
@@ -159,7 +180,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case language, useDemoData, showDesktopWidget, widgetLayout, windowPlacement
         case lockWidgetPosition, widgetOpacity, refreshIntervalMinutes
-        case showPercentagesInMenuBar, providers
+        case showPercentagesInMenuBar, menuBarStyle, providers
     }
 
     public init(from decoder: Decoder) throws {
@@ -172,7 +193,10 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.lockWidgetPosition = try container.decodeIfPresent(Bool.self, forKey: .lockWidgetPosition) ?? false
         self.widgetOpacity = try container.decodeIfPresent(Double.self, forKey: .widgetOpacity) ?? 0.94
         self.refreshIntervalMinutes = try container.decodeIfPresent(Int.self, forKey: .refreshIntervalMinutes) ?? 5
-        self.showPercentagesInMenuBar = try container.decodeIfPresent(Bool.self, forKey: .showPercentagesInMenuBar) ?? true
+        let showPct = try container.decodeIfPresent(Bool.self, forKey: .showPercentagesInMenuBar) ?? true
+        self.showPercentagesInMenuBar = showPct
+        self.menuBarStyle = try container.decodeIfPresent(MenuBarDisplayStyle.self, forKey: .menuBarStyle)
+            ?? (showPct ? .coloredBars : .iconOnly)
         self.providers = try container.decodeIfPresent([AIProviderID: ProviderConfiguration].self, forKey: .providers)
             ?? AppPreferences().providers
     }
