@@ -44,7 +44,7 @@ struct DesktopWidgetView: View {
         VStack(spacing: 8) {
             headerBar(compact: true)
 
-            HStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 ForEach(AIProviderID.allCases) { id in
                     CompactProviderColumn(
                         snapshot: store.snapshot(for: id),
@@ -237,18 +237,22 @@ private struct CompactProviderColumn: View {
             if snapshot.fiveHourWindow == nil && snapshot.weeklyWindow == nil {
                 statusPlaceholder
             } else {
-                compactRow(
-                    title: snapshot.fiveHourWindow?.localizedLabel(language: language) ?? L10n.t("5小时", "5h", lang: language),
-                    window: snapshot.fiveHourWindow,
-                    fallbackTint: snapshot.provider.brandColor,
-                    isCappedByWeekly: snapshot.isFiveHourCappedByWeekly
-                )
-                compactRow(
-                    title: snapshot.weeklyWindow?.localizedLabel(language: language) ?? L10n.t("周额度", "Weekly", lang: language),
-                    window: snapshot.weeklyWindow,
-                    fallbackTint: snapshot.provider.brandColor,
-                    isCappedByWeekly: false
-                )
+                if let fiveHour = snapshot.fiveHourWindow {
+                    compactRow(
+                        title: fiveHour.localizedLabel(language: language),
+                        window: fiveHour,
+                        fallbackTint: snapshot.provider.brandColor,
+                        isCappedByWeekly: snapshot.isFiveHourCappedByWeekly
+                    )
+                }
+                if let weekly = snapshot.weeklyWindow {
+                    compactRow(
+                        title: weekly.localizedLabel(language: language),
+                        window: weekly,
+                        fallbackTint: snapshot.provider.brandColor,
+                        isCappedByWeekly: false
+                    )
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -274,13 +278,12 @@ private struct CompactProviderColumn: View {
     @ViewBuilder
     private func compactRow(
         title: String,
-        window: QuotaWindow?,
+        window: QuotaWindow,
         fallbackTint: Color,
         isCappedByWeekly: Bool
     ) -> some View {
-        let remaining = window?.remainingPercent
+        let remaining = window.remainingPercent
         let barColor: Color = {
-            guard let window else { return .secondary }
             if isCappedByWeekly {
                 return Color.secondary.opacity(0.35)
             }
@@ -303,19 +306,19 @@ private struct CompactProviderColumn: View {
                     .foregroundStyle(
                         isCappedByWeekly
                             ? Color.secondary
-                            : (window?.health == .critical ? QuotaHealth.critical.color : .primary)
+                            : (window.health == .critical ? QuotaHealth.critical.color : .primary)
                     )
                 if isCappedByWeekly {
                     Text(L10n.t("· 受周限", "· Capped", lang: language))
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
-                } else if let resetAt = window?.resetAt {
+                } else if let resetAt = window.resetAt {
                     Text("· \(TimeFormatting.formatShortCountdown(until: resetAt, now: now, language: language))")
                         .font(.system(size: 9.5).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
-            QuotaProgressBar(remainingPercent: remaining ?? 0, tint: barColor, height: 5)
+            QuotaProgressBar(remainingPercent: remaining, tint: barColor, height: 5)
         }
     }
 
@@ -436,18 +439,22 @@ struct DetailedProviderCard: View {
                 }
             } else {
                 VStack(spacing: 7) {
-                    detailedWindowRow(
-                        title: snapshot.fiveHourWindow?.localizedLabel(language: language) ?? L10n.t("5小时额度", "5h Quota", lang: language),
-                        window: snapshot.fiveHourWindow,
-                        accent: snapshot.provider.brandColor,
-                        isCappedByWeekly: snapshot.isFiveHourCappedByWeekly
-                    )
-                    detailedWindowRow(
-                        title: snapshot.weeklyWindow?.localizedLabel(language: language) ?? L10n.t("周额度", "Weekly", lang: language),
-                        window: snapshot.weeklyWindow,
-                        accent: snapshot.provider.brandColor,
-                        isCappedByWeekly: false
-                    )
+                    if let fiveHour = snapshot.fiveHourWindow {
+                        detailedWindowRow(
+                            title: fiveHour.localizedLabel(language: language),
+                            window: fiveHour,
+                            accent: snapshot.provider.brandColor,
+                            isCappedByWeekly: snapshot.isFiveHourCappedByWeekly
+                        )
+                    }
+                    if let weekly = snapshot.weeklyWindow {
+                        detailedWindowRow(
+                            title: weekly.localizedLabel(language: language),
+                            window: weekly,
+                            accent: snapshot.provider.brandColor,
+                            isCappedByWeekly: false
+                        )
+                    }
                 }
 
                 if let reason = snapshot.blockReason {
@@ -626,13 +633,12 @@ struct DetailedProviderCard: View {
     @ViewBuilder
     private func detailedWindowRow(
         title: String,
-        window: QuotaWindow?,
+        window: QuotaWindow,
         accent: Color,
         isCappedByWeekly: Bool
     ) -> some View {
-        let remaining = window?.remainingPercent
+        let remaining = window.remainingPercent
         let barColor: Color = {
-            guard let window else { return .secondary }
             if isCappedByWeekly {
                 return Color.secondary.opacity(0.35)
             }
@@ -656,14 +662,10 @@ struct DetailedProviderCard: View {
                     Text(L10n.t("受周限暂停", "Capped by weekly", lang: language))
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
-                } else if let resetAt = window?.resetAt {
+                } else if let resetAt = window.resetAt {
                     Text("\(TimeFormatting.formatResetDateTime(resetAt, now: now, language: language)) · \(TimeFormatting.formatCountdown(until: resetAt, now: now, language: language))")
                         .font(.system(size: 9.5).monospacedDigit())
                         .foregroundStyle(.secondary)
-                } else if window == nil {
-                    Text(L10n.t("该套餐未返回此窗口", "Not reported on plan", lang: language))
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(.tertiary)
                 }
 
                 Text(L10n.t("剩 \(TimeFormatting.formatPercent(remaining))", "\(TimeFormatting.formatPercent(remaining)) left", lang: language))
@@ -671,12 +673,12 @@ struct DetailedProviderCard: View {
                     .foregroundStyle(
                         isCappedByWeekly
                             ? Color.secondary
-                            : (window?.health == .critical ? QuotaHealth.critical.color : .primary)
+                            : (window.health == .critical ? QuotaHealth.critical.color : .primary)
                     )
                     .frame(minWidth: language == .zhHans ? 44 : 56, alignment: .trailing)
             }
 
-            QuotaProgressBar(remainingPercent: remaining ?? 0, tint: barColor, height: 6)
+            QuotaProgressBar(remainingPercent: remaining, tint: barColor, height: 6)
         }
     }
 }

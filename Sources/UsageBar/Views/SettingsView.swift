@@ -342,18 +342,21 @@ private struct ProviderConfigCard: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.orange)
                     } else if snapshot.state == .connected {
-                        let five = snapshot.fiveHourWindow.map {
-                            L10n.t("5h 剩 \(TimeFormatting.formatPercent($0.remainingPercent))", "5h: \(TimeFormatting.formatPercent($0.remainingPercent)) left", lang: lang)
-                        } ?? L10n.t("无 5h 窗口", "No 5h window", lang: lang)
-                        let week = snapshot.weeklyWindow.map {
-                            L10n.t("周剩 \(TimeFormatting.formatPercent($0.remainingPercent))", "Weekly: \(TimeFormatting.formatPercent($0.remainingPercent)) left", lang: lang)
-                        } ?? L10n.t("无周窗口", "No weekly window", lang: lang)
+                        let summaryParts: [String] = [
+                            snapshot.fiveHourWindow.map {
+                                L10n.t("5h 剩 \(TimeFormatting.formatPercent($0.remainingPercent))", "5h: \(TimeFormatting.formatPercent($0.remainingPercent)) left", lang: lang)
+                            },
+                            snapshot.weeklyWindow.map {
+                                L10n.t("周剩 \(TimeFormatting.formatPercent($0.remainingPercent))", "Weekly: \(TimeFormatting.formatPercent($0.remainingPercent)) left", lang: lang)
+                            }
+                        ].compactMap { $0 }
+                        let summarySuffix = summaryParts.isEmpty ? "" : " · " + summaryParts.joined(separator: " · ")
                         if snapshot.isEffectivelyBlocked {
-                            Text(L10n.t("已连接（当前已达限额不可用） · \(five) · \(week)", "Connected (Limit Reached) · \(five) · \(week)", lang: lang))
+                            Text(L10n.t("已连接（当前已达限额不可用）\(summarySuffix)", "Connected (Limit Reached)\(summarySuffix)", lang: lang))
                                 .font(.system(size: 11))
                                 .foregroundStyle(QuotaHealth.critical.color)
                         } else {
-                            Text(L10n.t("已连接 · \(five) · \(week)", "Connected · \(five) · \(week)", lang: lang))
+                            Text(L10n.t("已连接\(summarySuffix)", "Connected\(summarySuffix)", lang: lang))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.green)
                         }
