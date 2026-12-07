@@ -234,6 +234,26 @@ public struct ClaudeUsageProvider: UsageProviderClient {
         let seven_day: UsageBucket?
         let seven_day_opus: UsageBucket?
         let seven_day_sonnet: UsageBucket?
+        let extra_usage: ExtraUsageBlock?
+    }
+
+    private struct ExtraUsageBlock: Decodable {
+        let is_enabled: Bool?
+        let monthly_limit: Double?
+        let used_credits: Double?
+        let utilization: Double?
+
+        var hasAvailableBalance: Bool {
+            guard is_enabled == true else { return false }
+            if (utilization ?? 0) >= 100.0 {
+                return false
+            }
+            if let monthlyLimit = monthly_limit, monthlyLimit > 0,
+               let usedCredits = used_credits, usedCredits >= monthlyLimit {
+                return false
+            }
+            return true
+        }
     }
 
     private struct UsageBucket: Decodable {
@@ -323,6 +343,8 @@ public struct ClaudeUsageProvider: UsageProviderClient {
             ))
         }
 
+        let hasExtraUsageAvailable = decoded.extra_usage?.hasAvailableBalance == true
+
         return ProviderUsageSnapshot(
             provider: .claude,
             state: .connected,
@@ -330,6 +352,7 @@ public struct ClaudeUsageProvider: UsageProviderClient {
             fiveHourWindow: fiveHour,
             weeklyWindow: sevenDay,
             modelDetails: details,
+            hasExtraUsageAvailable: hasExtraUsageAvailable,
             lastUpdated: now,
             sourceDescription: sourceDescription
         )

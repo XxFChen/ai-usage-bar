@@ -223,7 +223,7 @@ final class UsageStore {
                 return nil
             }
             let snap = snapshot(for: id)
-            if let value = snap.fiveHourWindow?.remainingPercent ?? snap.weeklyWindow?.remainingPercent {
+            if let value = snap.effectiveRemainingPercent {
                 return "\(id.shortCode) \(Int(round(value)))%"
             }
             return "\(id.shortCode) --"

@@ -212,12 +212,21 @@ private struct CompactProviderColumn: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Circle()
-                    .fill(snapshot.provider.brandColor)
+                    .fill(snapshot.isEffectivelyBlocked ? QuotaHealth.critical.color : snapshot.provider.brandColor)
                     .frame(width: 7, height: 7)
                 Text(snapshot.provider.displayName)
                     .font(.system(size: 12, weight: .semibold))
                 Spacer()
-                if let plan = snapshot.planName {
+                if let badge = compactHeaderBadge {
+                    Text(badge.text)
+                        .font(.system(size: 9, weight: .semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(badge.color.opacity(0.18))
+                        .foregroundStyle(badge.color)
+                        .clipShape(Capsule())
+                        .lineLimit(1)
+                } else if let plan = snapshot.planName {
                     Text(plan)
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(.secondary)
@@ -231,23 +240,50 @@ private struct CompactProviderColumn: View {
                 compactRow(
                     title: snapshot.fiveHourWindow?.localizedLabel(language: language) ?? L10n.t("5小时", "5h", lang: language),
                     window: snapshot.fiveHourWindow,
-                    fallbackTint: snapshot.provider.brandColor
+                    fallbackTint: snapshot.provider.brandColor,
+                    isCappedByWeekly: snapshot.isFiveHourCappedByWeekly
                 )
                 compactRow(
                     title: snapshot.weeklyWindow?.localizedLabel(language: language) ?? L10n.t("周额度", "Weekly", lang: language),
                     window: snapshot.weeklyWindow,
-                    fallbackTint: snapshot.provider.brandColor
+                    fallbackTint: snapshot.provider.brandColor,
+                    isCappedByWeekly: false
                 )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var compactHeaderBadge: (text: String, color: Color)? {
+        if let reason = snapshot.blockReason {
+            switch reason {
+            case .weeklyExhausted:
+                return (L10n.t("周已用完", "Weekly 0%", lang: language), QuotaHealth.critical.color)
+            case .fiveHourExhausted:
+                return (L10n.t("5h已用完", "5h 0%", lang: language), QuotaHealth.critical.color)
+            case .providerLimitReached:
+                return (L10n.t("已限额", "Limited", lang: language), QuotaHealth.critical.color)
+            }
+        }
+        if snapshot.hasExtraUsageAvailable && (snapshot.weeklyWindow?.isExhausted == true || snapshot.fiveHourWindow?.isExhausted == true) {
+            return (L10n.t("超额计费", "Extra", lang: language), QuotaHealth.warning.color)
+        }
+        return nil
+    }
+
     @ViewBuilder
-    private func compactRow(title: String, window: QuotaWindow?, fallbackTint: Color) -> some View {
+    private func compactRow(
+        title: String,
+        window: QuotaWindow?,
+        fallbackTint: Color,
+        isCappedByWeekly: Bool
+    ) -> some View {
         let remaining = window?.remainingPercent
         let barColor: Color = {
             guard let window else { return .secondary }
+            if isCappedByWeekly {
+                return Color.secondary.opacity(0.35)
+            }
             switch window.health {
             case .healthy: return fallbackTint
             case .warning: return QuotaHealth.warning.color
@@ -264,8 +300,16 @@ private struct CompactProviderColumn: View {
                 Spacer()
                 Text(TimeFormatting.formatPercent(remaining))
                     .font(.system(size: 11, weight: .bold).monospacedDigit())
-                    .foregroundStyle(window?.health == .critical ? QuotaHealth.critical.color : .primary)
-                if let resetAt = window?.resetAt {
+                    .foregroundStyle(
+                        isCappedByWeekly
+                            ? Color.secondary
+                            : (window?.health == .critical ? QuotaHealth.critical.color : .primary)
+                    )
+                if isCappedByWeekly {
+                    Text(L10n.t("· 受周限", "· Capped", lang: language))
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                } else if let resetAt = window?.resetAt {
                     Text("· \(TimeFormatting.formatShortCountdown(until: resetAt, now: now, language: language))")
                         .font(.system(size: 9.5).monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -347,6 +391,24 @@ struct DetailedProviderCard: View {
                         .foregroundStyle(.secondary)
                 }
 
+                if snapshot.isEffectivelyBlocked {
+                    Text(L10n.t("已用完", "Limit", lang: language))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(QuotaHealth.critical.color.opacity(0.18))
+                        .foregroundStyle(QuotaHealth.critical.color)
+                        .clipShape(Capsule())
+                } else if snapshot.hasExtraUsageAvailable && (snapshot.weeklyWindow?.isExhausted == true || snapshot.fiveHourWindow?.isExhausted == true) {
+                    Text(L10n.t("超额计费", "Extra", lang: language))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(QuotaHealth.warning.color.opacity(0.18))
+                        .foregroundStyle(QuotaHealth.warning.color)
+                        .clipShape(Capsule())
+                }
+
                 Spacer()
 
                 statusPill
@@ -377,13 +439,51 @@ struct DetailedProviderCard: View {
                     detailedWindowRow(
                         title: snapshot.fiveHourWindow?.localizedLabel(language: language) ?? L10n.t("5小时额度", "5h Quota", lang: language),
                         window: snapshot.fiveHourWindow,
-                        accent: snapshot.provider.brandColor
+                        accent: snapshot.provider.brandColor,
+                        isCappedByWeekly: snapshot.isFiveHourCappedByWeekly
                     )
                     detailedWindowRow(
                         title: snapshot.weeklyWindow?.localizedLabel(language: language) ?? L10n.t("周额度", "Weekly", lang: language),
                         window: snapshot.weeklyWindow,
-                        accent: snapshot.provider.brandColor
+                        accent: snapshot.provider.brandColor,
+                        isCappedByWeekly: false
                     )
+                }
+
+                if let reason = snapshot.blockReason {
+                    HStack(alignment: .top, spacing: 5) {
+                        Image(systemName: "exclamationmark.octagon.fill")
+                            .font(.system(size: 10))
+                            .padding(.top, 1)
+                        Text(blockReasonText(reason))
+                            .font(.system(size: 10, weight: .medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(QuotaHealth.critical.color)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(QuotaHealth.critical.color.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                } else if snapshot.hasExtraUsageAvailable && (snapshot.weeklyWindow?.isExhausted == true || snapshot.fiveHourWindow?.isExhausted == true) {
+                    HStack(alignment: .top, spacing: 5) {
+                        Image(systemName: "creditcard.fill")
+                            .font(.system(size: 9.5))
+                            .padding(.top, 1)
+                        Text(L10n.t(
+                            "基础额度已耗尽，当前正在使用超额按量付费 (Extra Usage)",
+                            "Base quota exhausted; currently using Extra Usage credits.",
+                            lang: language
+                        ))
+                        .font(.system(size: 10, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(QuotaHealth.warning.color)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(QuotaHealth.warning.color.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
 
                 if !snapshot.modelDetails.isEmpty {
@@ -392,15 +492,15 @@ struct DetailedProviderCard: View {
                             HStack(spacing: 4) {
                                 Text(model.modelName)
                                     .font(.system(size: 9.5))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(model.isExhausted ? QuotaHealth.critical.color : .secondary)
                                     .lineLimit(1)
                                 Text(TimeFormatting.formatPercent(model.remainingPercent))
                                     .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                                    .foregroundStyle(.primary.opacity(0.85))
+                                    .foregroundStyle(model.isExhausted ? QuotaHealth.critical.color : .primary.opacity(0.85))
                             }
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.primary.opacity(0.06))
+                            .background(model.isExhausted ? QuotaHealth.critical.color.opacity(0.16) : Color.primary.opacity(0.06))
                             .clipShape(Capsule())
                         }
                         Spacer()
@@ -473,11 +573,69 @@ struct DetailedProviderCard: View {
         }
     }
 
+    private func blockReasonText(_ reason: QuotaBlockReason) -> String {
+        switch reason {
+        case .weeklyExhausted(let resetAt):
+            if let resetAt {
+                let dateStr = TimeFormatting.formatResetDateTime(resetAt, now: now, language: language)
+                let countdown = TimeFormatting.formatCountdown(until: resetAt, now: now, language: language)
+                return L10n.t(
+                    "当前不可用：周额度已用尽，预计 \(dateStr) · \(countdown) 恢复",
+                    "Unavailable: Weekly limit exhausted. Resets \(dateStr) · \(countdown)",
+                    lang: language
+                )
+            }
+            return L10n.t(
+                "当前不可用：周额度已用尽，请等待周额度重置",
+                "Unavailable: Weekly limit exhausted.",
+                lang: language
+            )
+        case .fiveHourExhausted(let resetAt):
+            if let resetAt {
+                let dateStr = TimeFormatting.formatResetDateTime(resetAt, now: now, language: language)
+                let countdown = TimeFormatting.formatCountdown(until: resetAt, now: now, language: language)
+                return L10n.t(
+                    "当前不可用：5小时额度已用尽，预计 \(dateStr) · \(countdown) 恢复",
+                    "Unavailable: 5h limit exhausted. Resets \(dateStr) · \(countdown)",
+                    lang: language
+                )
+            }
+            return L10n.t(
+                "当前不可用：5小时额度已用尽",
+                "Unavailable: 5h limit exhausted.",
+                lang: language
+            )
+        case .providerLimitReached(let resetAt):
+            if let resetAt {
+                let dateStr = TimeFormatting.formatResetDateTime(resetAt, now: now, language: language)
+                let countdown = TimeFormatting.formatCountdown(until: resetAt, now: now, language: language)
+                return L10n.t(
+                    "当前不可用：已触发平台限额，预计 \(dateStr) · \(countdown) 恢复",
+                    "Unavailable: Rate limit reached. Resets \(dateStr) · \(countdown)",
+                    lang: language
+                )
+            }
+            return L10n.t(
+                "当前不可用：已触发平台限额",
+                "Unavailable: Rate limit reached.",
+                lang: language
+            )
+        }
+    }
+
     @ViewBuilder
-    private func detailedWindowRow(title: String, window: QuotaWindow?, accent: Color) -> some View {
+    private func detailedWindowRow(
+        title: String,
+        window: QuotaWindow?,
+        accent: Color,
+        isCappedByWeekly: Bool
+    ) -> some View {
         let remaining = window?.remainingPercent
         let barColor: Color = {
             guard let window else { return .secondary }
+            if isCappedByWeekly {
+                return Color.secondary.opacity(0.35)
+            }
             switch window.health {
             case .healthy: return accent
             case .warning: return QuotaHealth.warning.color
@@ -494,7 +652,11 @@ struct DetailedProviderCard: View {
 
                 Spacer()
 
-                if let resetAt = window?.resetAt {
+                if isCappedByWeekly {
+                    Text(L10n.t("受周限暂停", "Capped by weekly", lang: language))
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                } else if let resetAt = window?.resetAt {
                     Text("\(TimeFormatting.formatResetDateTime(resetAt, now: now, language: language)) · \(TimeFormatting.formatCountdown(until: resetAt, now: now, language: language))")
                         .font(.system(size: 9.5).monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -506,7 +668,11 @@ struct DetailedProviderCard: View {
 
                 Text(L10n.t("剩 \(TimeFormatting.formatPercent(remaining))", "\(TimeFormatting.formatPercent(remaining)) left", lang: language))
                     .font(.system(size: 11.5, weight: .bold).monospacedDigit())
-                    .foregroundStyle(window?.health == .critical ? QuotaHealth.critical.color : .primary)
+                    .foregroundStyle(
+                        isCappedByWeekly
+                            ? Color.secondary
+                            : (window?.health == .critical ? QuotaHealth.critical.color : .primary)
+                    )
                     .frame(minWidth: language == .zhHans ? 44 : 56, alignment: .trailing)
             }
 

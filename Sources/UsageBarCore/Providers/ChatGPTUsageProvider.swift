@@ -175,6 +175,50 @@ public struct ChatGPTUsageProvider: UsageProviderClient {
     private struct WhamUsageResponse: Decodable {
         let plan_type: String?
         let rate_limit: RateLimitBlock?
+        let credits: CreditsBlock?
+    }
+
+    private struct CreditsBlock: Decodable {
+        let has_credits: Bool?
+        let unlimited: Bool?
+        let balance: FlexibleBalanceValue?
+
+        var numericBalance: Double? {
+            balance?.numericValue
+        }
+
+        var hasAvailableCredits: Bool {
+            if unlimited == true { return true }
+            return (has_credits == true) && ((numericBalance ?? 0) > 0)
+        }
+    }
+
+    private enum FlexibleBalanceValue: Decodable {
+        case string(String)
+        case number(Double)
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let n = try? container.decode(Double.self) {
+                self = .number(n)
+            } else if let s = try? container.decode(String.self) {
+                self = .string(s)
+            } else {
+                throw DecodingError.typeMismatch(
+                    FlexibleBalanceValue.self,
+                    DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Expected numeric or string balance")
+                )
+            }
+        }
+
+        var numericValue: Double? {
+            switch self {
+            case .number(let n):
+                return n
+            case .string(let s):
+                return Double(s.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
     }
 
     private struct RateLimitBlock: Decodable {
@@ -243,6 +287,9 @@ public struct ChatGPTUsageProvider: UsageProviderClient {
         }
 
         let planTitle = decoded.plan_type.map { $0.capitalized }
+        let isLimitReached = (decoded.rate_limit?.limit_reached == true) || (decoded.rate_limit?.allowed == false)
+        let hasExtraUsageAvailable = decoded.credits?.hasAvailableCredits == true
+
         return ProviderUsageSnapshot(
             provider: .chatgpt,
             state: .connected,
@@ -250,6 +297,8 @@ public struct ChatGPTUsageProvider: UsageProviderClient {
             fiveHourWindow: shortWindow,
             weeklyWindow: weeklyWindow,
             modelDetails: [],
+            isLimitReached: isLimitReached,
+            hasExtraUsageAvailable: hasExtraUsageAvailable,
             lastUpdated: now,
             sourceDescription: sourceDescription
         )

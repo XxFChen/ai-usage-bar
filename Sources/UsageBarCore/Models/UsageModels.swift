@@ -83,6 +83,10 @@ public struct QuotaWindow: Codable, Equatable, Sendable {
         QuotaHealth.from(remainingPercent: remainingPercent)
     }
 
+    public var isExhausted: Bool {
+        remainingPercent <= 0.5
+    }
+
     public func localizedLabel(language: AppLanguage) -> String {
         switch language {
         case .zhHans:
@@ -114,6 +118,16 @@ public struct ModelQuotaDetail: Codable, Equatable, Identifiable, Sendable {
         self.remainingPercent = max(0, min(100, remainingPercent))
         self.resetAt = resetAt
     }
+
+    public var isExhausted: Bool {
+        remainingPercent <= 0.5
+    }
+}
+
+public enum QuotaBlockReason: Equatable, Sendable {
+    case weeklyExhausted(resetAt: Date?)
+    case fiveHourExhausted(resetAt: Date?)
+    case providerLimitReached(resetAt: Date?)
 }
 
 public enum ProviderConnectionState: Equatable, Sendable {
@@ -145,6 +159,8 @@ public struct ProviderUsageSnapshot: Equatable, Identifiable, Sendable {
     public var weeklyWindow: QuotaWindow?
     /// Optional per-model quota breakdown (e.g., Sonnet/Opus or Gemini Pro/Flash).
     public var modelDetails: [ModelQuotaDetail]
+    public var isLimitReached: Bool
+    public var hasExtraUsageAvailable: Bool
     public var lastUpdated: Date?
     public var sourceDescription: String?
 
@@ -155,6 +171,8 @@ public struct ProviderUsageSnapshot: Equatable, Identifiable, Sendable {
         fiveHourWindow: QuotaWindow? = nil,
         weeklyWindow: QuotaWindow? = nil,
         modelDetails: [ModelQuotaDetail] = [],
+        isLimitReached: Bool = false,
+        hasExtraUsageAvailable: Bool = false,
         lastUpdated: Date? = nil,
         sourceDescription: String? = nil
     ) {
@@ -164,6 +182,8 @@ public struct ProviderUsageSnapshot: Equatable, Identifiable, Sendable {
         self.fiveHourWindow = fiveHourWindow
         self.weeklyWindow = weeklyWindow
         self.modelDetails = modelDetails
+        self.isLimitReached = isLimitReached
+        self.hasExtraUsageAvailable = hasExtraUsageAvailable
         self.lastUpdated = lastUpdated
         self.sourceDescription = sourceDescription
     }
@@ -173,7 +193,44 @@ public struct ProviderUsageSnapshot: Equatable, Identifiable, Sendable {
         return values.min()
     }
 
+    public var isBlockedByWeekly: Bool {
+        (weeklyWindow?.isExhausted == true) && !hasExtraUsageAvailable
+    }
+
+    public var isBlockedByFiveHour: Bool {
+        (fiveHourWindow?.isExhausted == true) && !hasExtraUsageAvailable
+    }
+
+    public var blockReason: QuotaBlockReason? {
+        if isBlockedByWeekly {
+            return .weeklyExhausted(resetAt: weeklyWindow?.resetAt)
+        }
+        if isBlockedByFiveHour {
+            return .fiveHourExhausted(resetAt: fiveHourWindow?.resetAt)
+        }
+        if isLimitReached && !hasExtraUsageAvailable {
+            let earliestReset = [fiveHourWindow?.resetAt, weeklyWindow?.resetAt].compactMap { $0 }.min()
+            return .providerLimitReached(resetAt: earliestReset)
+        }
+        return nil
+    }
+
+    public var isEffectivelyBlocked: Bool {
+        blockReason != nil
+    }
+
+    public var isFiveHourCappedByWeekly: Bool {
+        isBlockedByWeekly && fiveHourWindow != nil
+    }
+
+    public var effectiveRemainingPercent: Double? {
+        if isEffectivelyBlocked {
+            return 0.0
+        }
+        return lowestRemainingPercent
+    }
+
     public var overallHealth: QuotaHealth {
-        QuotaHealth.from(remainingPercent: lowestRemainingPercent)
+        QuotaHealth.from(remainingPercent: effectiveRemainingPercent)
     }
 }

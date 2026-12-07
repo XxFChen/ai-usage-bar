@@ -52,7 +52,11 @@ struct SelfTestRunner {
             try await testCodexAutoRefreshOn401()
             try testTimeFormatting()
             try await testUsageServiceDemoMode()
-            print("ALL 11 SELF-TESTS PASSED")
+            try testClaudeWeeklyExhaustedWithFullFiveHour()
+            try testClaudeWeeklyExhaustedWithExtraUsage()
+            try testChatGPTLimitReachedAndStringBalance()
+            try testEffectiveRemainingUsesMinimumWhenHealthy()
+            print("ALL 15 SELF-TESTS PASSED")
         } catch {
             fputs("\(error)\n", stderr)
             exit(1)
@@ -374,5 +378,102 @@ struct SelfTestRunner {
         try assertTrue(snapshots[.claude]?.fiveHourWindow != nil, "demo.claude.5h")
         try assertTrue(snapshots[.gemini]?.weeklyWindow != nil, "demo.gemini.7d")
         print("PASS: UsageService demo mode")
+    }
+
+    static func testClaudeWeeklyExhaustedWithFullFiveHour() throws {
+        let json = """
+        {
+          "five_hour": {
+            "utilization": 0.0,
+            "resets_at": "2026-12-07T12:00:00Z"
+          },
+          "seven_day": {
+            "utilization": 100.0,
+            "resets_at": "2026-12-10T01:00:00Z"
+          },
+          "extra_usage": {
+            "is_enabled": false,
+            "monthly_limit": null,
+            "used_credits": null,
+            "utilization": null
+          }
+        }
+        """
+        let snap = try ClaudeUsageProvider.parseUsageResponse(data: Data(json.utf8))
+        try assertEqual(snap.fiveHourWindow?.remainingPercent, 100.0, "claude.blocked.5h")
+        try assertEqual(snap.weeklyWindow?.remainingPercent, 0.0, "claude.blocked.7d")
+        try assertTrue(snap.isBlockedByWeekly, "claude.blocked.byWeekly")
+        try assertTrue(snap.isFiveHourCappedByWeekly, "claude.blocked.5hCapped")
+        try assertTrue(snap.isEffectivelyBlocked, "claude.blocked.effective")
+        try assertEqual(snap.effectiveRemainingPercent, 0.0, "claude.blocked.effectivePct")
+        try assertEqual(snap.overallHealth, .critical, "claude.blocked.health")
+        print("PASS: Claude weekly exhausted blocks full 5h window")
+    }
+
+    static func testClaudeWeeklyExhaustedWithExtraUsage() throws {
+        let json = """
+        {
+          "five_hour": {
+            "utilization": 0.0,
+            "resets_at": "2026-12-07T12:00:00Z"
+          },
+          "seven_day": {
+            "utilization": 100.0,
+            "resets_at": "2026-12-10T01:00:00Z"
+          },
+          "extra_usage": {
+            "is_enabled": true,
+            "monthly_limit": 50.0,
+            "used_credits": 10.0,
+            "utilization": 20.0
+          }
+        }
+        """
+        let snap = try ClaudeUsageProvider.parseUsageResponse(data: Data(json.utf8))
+        try assertTrue(snap.hasExtraUsageAvailable, "claude.extra.available")
+        try assertTrue(!snap.isEffectivelyBlocked, "claude.extra.notBlocked")
+        try assertTrue(!snap.isFiveHourCappedByWeekly, "claude.extra.notCapped")
+        print("PASS: Claude extra usage unlocks exhausted weekly window")
+    }
+
+    static func testChatGPTLimitReachedAndStringBalance() throws {
+        let now = Date(timeIntervalSince1970: 1_780_000_000)
+        let json = """
+        {
+          "plan_type": "plus",
+          "rate_limit": {
+            "allowed": false,
+            "limit_reached": true,
+            "primary_window": {
+              "used_percent": 50.0,
+              "limit_window_seconds": 18000,
+              "reset_after_seconds": 3600
+            }
+          },
+          "credits": {
+            "has_credits": false,
+            "unlimited": false,
+            "balance": "0"
+          }
+        }
+        """
+        let snap = try ChatGPTUsageProvider.parseUsageResponse(data: Data(json.utf8), now: now)
+        try assertTrue(snap.isLimitReached, "chatgpt.limitReached")
+        try assertTrue(snap.isEffectivelyBlocked, "chatgpt.effectiveBlocked")
+        try assertEqual(snap.effectiveRemainingPercent, 0.0, "chatgpt.effectivePct")
+        print("PASS: ChatGPT rate_limit.limit_reached & string balance parsing")
+    }
+
+    static func testEffectiveRemainingUsesMinimumWhenHealthy() throws {
+        let snap = ProviderUsageSnapshot(
+            provider: .claude,
+            state: .connected,
+            fiveHourWindow: QuotaWindow(label: "5小时", remainingPercent: 80),
+            weeklyWindow: QuotaWindow(label: "周额度", remainingPercent: 35)
+        )
+        try assertEqual(snap.effectiveRemainingPercent, 35.0, "healthy.min")
+        try assertTrue(!snap.isEffectivelyBlocked, "healthy.notBlocked")
+        try assertEqual(snap.overallHealth, .warning, "healthy.warning")
+        print("PASS: Healthy windows use minimum effective remaining percent")
     }
 }
